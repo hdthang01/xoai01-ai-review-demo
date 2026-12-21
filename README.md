@@ -1,5 +1,7 @@
 # 🥭 XOAI01 — Trợ lý AI Rà soát Quyết định Sản xuất (Demo 5 Bước)
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/hdthang01/xoai01-ai-review-demo/blob/main/colab_runner.ipynb)
+
 Hệ thống demo trợ lý AI rà soát quyết định cho bài toán **`XOAI01` (Đơn hàng 25 tấn xoài Cát Chu)**, bám sát quy trình thực nghiệm **5 bước**:
 1. Tiếp nhận tình huống (`BAI_TOAN`).
 2. Xác lập phương án ban đầu (A/B/C) & phân ngẫu nhiên **1:1 theo tầng** vào **Nhóm AI** hoặc **Nhóm đối chứng**.
