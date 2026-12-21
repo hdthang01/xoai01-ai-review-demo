@@ -32,7 +32,10 @@ xoai01-ai-review-demo/
 ## Quy trình chạy & Debug nóng trên Google Colab (không copy-paste code)
 
 1. Mở `colab_runner.ipynb` trên **Google Colab**, bật **Runtime → Change runtime type → T4 GPU**.
-2. Chạy lần lượt **Ô 1 → Ô 4** (chỉ cần chạy **1 lần duy nhất** mỗi phiên Colab để clone repo, cài thư viện, và nạp mô hình vào GPU).
+2. Chạy lần lượt **Ô 1 → Ô 4**:
+   - Lần đầu tiên: **Ô 4** tự mount Google Drive, train QLoRA và lưu adapter vào `MyDrive/XOAI01_AI_Demo/xoai01_lora_adapter`.
+   - Các phiên Colab sau: giữ mặc định `FORCE_RETRAIN = False`, **Ô 4** sẽ tự nạp lại model đã lưu trong Drive (chỉ mất vài giây, không cần train lại). Khi muốn train lại (ví dụ cập nhật dữ liệu khảo sát thật), đổi `FORCE_RETRAIN = True`.
 3. Mỗi khi code dưới local được sửa và `git push` lên GitHub:
-   - Chỉ cần bấm chạy lại **Ô 5** (để test lại logic/guardrails) hoặc **Ô 6** (để cập nhật giao diện Web Demo 5 bước).
+   - Chỉ cần bấm chạy lại **Ô 5** (test lại logic/guardrails) hoặc **Ô 6** (cập nhật giao diện Web Demo 5 bước).
    - Hệ thống tự chạy `git pull` + `importlib.reload(...)` trong **~2–3 giây**, **không phải tải lại model 7B**.
+4. *(Tùy chọn)* Chạy **Ô 7** để nén `.zip` và tải adapter LoRA về máy cá nhân.

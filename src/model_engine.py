@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import gc
+import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +107,14 @@ def make_collator(pad_token_id: int):
     return collate_chat_batch
 
 
+def has_saved_adapter(adapter_dir: str | Path) -> bool:
+    """Kiểm tra thư mục đã có adapter LoRA hợp lệ được lưu trước đó chưa."""
+    path = Path(adapter_dir)
+    return (path / "adapter_config.json").is_file() and (
+        (path / "adapter_model.safetensors").is_file() or (path / "adapter_model.bin").is_file()
+    )
+
+
 class ReviewModelEngine:
     """Giữ model + tokenizer trên GPU để có thể hot-reload guardrails & Gradio mà không load lại model."""
 
@@ -136,11 +146,54 @@ class ReviewModelEngine:
         print("✅ Đã tải mô hình xong!")
 
     def load_lora_adapter(self, adapter_dir: str | Path) -> None:
-        self.model = PeftModel.from_pretrained(self.model, str(adapter_dir))
+        adapter_path = Path(adapter_dir)
+        cfg_file = adapter_path / "adapter_config.json"
+        if cfg_file.is_file():
+            cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+            saved_base = cfg.get("base_model_name_or_path")
+            if saved_base and saved_base != self.model_name:
+                print(
+                    f"⚠️ Cảnh báo: Adapter lưu tại {adapter_path} được train từ '{saved_base}', "
+                    f"khác với MODEL_NAME hiện tại ('{self.model_name}'). Hãy bật FORCE_RETRAIN=True nếu lỗi."
+                )
+
+        self.model = PeftModel.from_pretrained(self.model, str(adapter_path))
         self.model.config.use_cache = True
         self.model.eval()
         self.is_finetuned = True
-        print(f"✅ Đã nạp adapter LoRA từ: {adapter_dir}")
+        print(f"✅ Đã nạp lại adapter LoRA từ: {adapter_path}")
+
+    def load_or_train_qlora(
+        self,
+        samples: list[dict],
+        adapter_dir: str | Path = "./xoai01_lora_adapter",
+        force_retrain: bool = False,
+        epochs: int = 3,
+        learning_rate: float = 1.5e-4,
+    ) -> None:
+        """Nếu đã có adapter và force_retrain=False thì nạp lại ngay; ngược lại train mới và lưu đè."""
+        adapter_path = Path(adapter_dir)
+        if not force_retrain and has_saved_adapter(adapter_path):
+            meta_file = adapter_path / "train_metadata.json"
+            if meta_file.is_file():
+                meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                print(f"📦 Tìm thấy model đã lưu ({meta.get('trained_at', 'N/A')} | {meta.get('num_samples', '?')} mẫu).")
+            else:
+                print(f"📦 Tìm thấy model LoRA đã lưu tại: {adapter_path}")
+            self.load_lora_adapter(adapter_path)
+            return
+
+        if force_retrain and has_saved_adapter(adapter_path):
+            print(f"🔁 FORCE_RETRAIN=True: Bắt đầu train lại và ghi đè model tại {adapter_path} ...")
+        else:
+            print(f"🆕 Chưa có model tại {adapter_path}: Bắt đầu train mới ...")
+
+        self.finetune_qlora(
+            samples=samples,
+            output_dir=adapter_path,
+            epochs=epochs,
+            learning_rate=learning_rate,
+        )
 
     def finetune_qlora(
         self,
@@ -149,6 +202,8 @@ class ReviewModelEngine:
         epochs: int = 3,
         learning_rate: float = 1.5e-4,
     ) -> None:
+        out_path = Path(output_dir)
+        out_path.mkdir(parents=True, exist_ok=True)
         self.model.config.use_cache = False
         train_dataset = AssistantOnlyChatDataset(samples, self.tokenizer, max_length=1536)
         n_trainable = sum(1 for x in train_dataset[0]["labels"] if x != -100)
@@ -169,8 +224,9 @@ class ReviewModelEngine:
         self.model = get_peft_model(self.model, lora_config)
         self.model.print_trainable_parameters()
 
+        # Ghi tạm log trainer ở ổ cục bộ Colab để tránh chậm/lỗi FUSE trên Google Drive
         training_args = TrainingArguments(
-            output_dir=str(output_dir),
+            output_dir="./_tmp_trainer_out",
             num_train_epochs=epochs,
             per_device_train_batch_size=2,
             gradient_accumulation_steps=4,
@@ -196,15 +252,26 @@ class ReviewModelEngine:
         print(f"🚀 Bắt đầu Fine-tuning QLoRA ({epochs} epochs trên {len(samples)} mẫu)...")
         trainer.train()
 
-        self.model.save_pretrained(str(output_dir))
-        self.tokenizer.save_pretrained(str(output_dir))
+        self.model.save_pretrained(str(out_path))
+        self.tokenizer.save_pretrained(str(out_path))
+        meta = {
+            "base_model": self.model_name,
+            "trained_at": datetime.now().isoformat(timespec="seconds"),
+            "num_samples": len(samples),
+            "epochs": epochs,
+            "learning_rate": learning_rate,
+        }
+        (out_path / "train_metadata.json").write_text(
+            json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
         self.model.config.use_cache = True
         self.model.eval()
         self.is_finetuned = True
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-        print(f"✅ Hoàn tất Fine-tuning! Adapter LoRA đã lưu tại: {output_dir}")
+        print(f"✅ Hoàn tất Fine-tuning! Adapter LoRA đã lưu tại: {out_path}")
 
     @torch.inference_mode()
     def ask_ai(self, user_message: str, history: list[dict] | None = None, max_new_tokens: int = 256) -> str:
