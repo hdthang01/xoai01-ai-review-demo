@@ -80,13 +80,19 @@ STEP5_QUIZ = [
     },
 ]
 
+PLAN_CHOICES = [
+    ("A — Thực hiện toàn bộ đơn hàng", "A"),
+    ("B — Thuê đối tác thực hiện một phần", "B"),
+    ("C — Từ chối nhận đơn", "C"),
+]
+
 STRATUM_ASSIGNMENTS: dict[str, list[str]] = {}
 LOG_JSON_PATH = Path("experiment_logs.json")
 LOG_CSV_PATH = Path("experiment_logs.csv")
 
 
 def assign_group_1_to_1(sector: str, perf_level: str, mode: str) -> str:
-    if mode == "Ép chọn: Nhóm AI (Demo)":
+    if mode in ("Nhóm AI", "Ép chọn: Nhóm AI (Demo)"):
         return "AI"
     if mode == "Ép chọn: Nhóm đối chứng (Demo)":
         return "Đối chứng"
@@ -141,7 +147,7 @@ def build_demo(ask_fn: Callable[[str, list[dict] | None], str]) -> tuple[gr.Bloc
                 pending_u = None
         return pairs
 
-    def on_submit_step2(participant_id, sector, perf_level, assign_mode, initial_choice, initial_rationale, state):
+    def on_submit_step2(participant_id, sector, assign_mode, initial_choice, initial_rationale, state):
         if not initial_choice or not initial_rationale.strip():
             gr.Warning("Vui lòng chọn phương án ban đầu (A/B/C) và nhập lập luận trước khi chuyển sang Bước 3.")
             return (
@@ -149,6 +155,7 @@ def build_demo(ask_fn: Callable[[str, list[dict] | None], str]) -> tuple[gr.Bloc
                 gr.update(), gr.update(), gr.update(), gr.update(),
             )
 
+        perf_level = "Mặc định"
         group = assign_group_1_to_1(sector, perf_level, assign_mode)
         new_state = {
             "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -340,21 +347,16 @@ def build_demo(ask_fn: Callable[[str, list[dict] | None], str]) -> tuple[gr.Bloc
                         choices=["Vùng trồng/HTX", "Sơ chế/đóng gói", "Thương mại/xuất khẩu", "Khác"],
                         value="Sơ chế/đóng gói",
                     )
-                    perf_level = gr.Dropdown(
-                        label="Mức hiệu quả hoạt động (phân tầng)",
-                        choices=["Cao", "Trung bình", "Thấp"],
-                        value="Trung bình",
-                    )
                 assign_mode = gr.Radio(
                     label="Chế độ phân nhóm (Bước 2 → Bước 3)",
-                    choices=[
-                        "Phân ngẫu nhiên 1:1 theo tầng (đúng quy trình)",
-                        "Ép chọn: Nhóm AI (Demo)",
-                        "Ép chọn: Nhóm đối chứng (Demo)",
-                    ],
-                    value="Ép chọn: Nhóm AI (Demo)",
+                    choices=["Nhóm AI"],
+                    value="Nhóm AI",
                 )
-                initial_choice = gr.Radio(label="Lựa chọn phương án ban đầu của bạn", choices=["A", "B", "C"], value="A")
+                initial_choice = gr.Radio(
+                    label="Lựa chọn phương án ban đầu của bạn",
+                    choices=PLAN_CHOICES,
+                    value="A",
+                )
                 initial_rationale = gr.Textbox(
                     label="Trình bày căn cứ lựa chọn ban đầu",
                     lines=3,
@@ -414,7 +416,7 @@ def build_demo(ask_fn: Callable[[str, list[dict] | None], str]) -> tuple[gr.Bloc
             # ---------- BƯỚC 4 ----------
             with gr.TabItem("Bước 4: Phương án cuối cùng", id=3):
                 gr.Markdown("### Xác lập phương án cuối cùng *(Công cụ AI đã được đóng)*")
-                final_choice = gr.Radio(label="Lựa chọn phương án cuối cùng của bạn", choices=["A", "B", "C"])
+                final_choice = gr.Radio(label="Lựa chọn phương án cuối cùng của bạn", choices=PLAN_CHOICES)
                 final_rationale = gr.Textbox(
                     label="Giải thích căn cứ lựa chọn cuối cùng",
                     lines=4,
@@ -434,7 +436,7 @@ def build_demo(ask_fn: Callable[[str, list[dict] | None], str]) -> tuple[gr.Bloc
 
         btn_submit_step2.click(
             on_submit_step2,
-            inputs=[participant_id, sector, perf_level, assign_mode, initial_choice, initial_rationale, session_state],
+            inputs=[participant_id, sector, assign_mode, initial_choice, initial_rationale, session_state],
             outputs=[session_state, tabs, step3_banner, ai_group_box, control_group_box, chatbot, chat_input, btn_send_chat],
         )
         btn_send_chat.click(on_send_chat, inputs=[chat_input, session_state], outputs=[session_state, chatbot, chat_input])
