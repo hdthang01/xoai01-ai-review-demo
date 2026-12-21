@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Model weights & training outputs
+xoai01_lora_adapter/
+outputs/
+checkpoints/
+*.safetensors
+*.bin
+*.pt
+
+# Runtime logs & generated artifacts
+experiment_logs.csv
+experiment_logs.json
+train_demo.jsonl
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.ipynb_checkpoints/
+.vscode/
